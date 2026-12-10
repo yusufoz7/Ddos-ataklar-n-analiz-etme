@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from sklearn.metrics import confusion_matrix
 
+from src.data_loader import normalize_binary_labels, standardize_columns
 from src.preprocessing import SkewnessLogTransformer
 
 # joblib ile yükleme sırasında sınıf çözümleme güvenliği
@@ -21,7 +22,7 @@ st.set_page_config(
     page_title="NetGuard — Ağ Saldırısı Tespit Sistemi",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # ── Özel CSS ───────────────────────────────────────────────────────────────────
@@ -37,11 +38,6 @@ st.markdown(
     .stApp {
         background-color: #0a0e1a;
         color: #e2e8f0;
-    }
-
-    [data-testid="stSidebar"] {
-        background-color: #0f1629;
-        border-right: 1px solid #1e2d4a;
     }
 
     .metric-card {
@@ -151,12 +147,6 @@ st.markdown(
         overflow: hidden;
     }
 
-    [data-testid="stSelectbox"] > div > div {
-        background: #0f1629;
-        border: 1px solid #1e3a5f;
-        color: #e2e8f0;
-    }
-
     hr {
         border-color: #1e2d4a;
     }
@@ -181,11 +171,11 @@ PLOTLY_LAYOUT = dict(
 
 @st.cache_resource
 def load_models():
-    """Eğitilmiş modeli, ön işleme hattını ve özellik sütunlarını yükler."""
+    """Çoklu DDoS veri setleriyle eğitilmiş modeli, ön işleme hattını ve özellik listesini yükler."""
     try:
-        pipeline = joblib.load("models/preprocessing_pipeline_local.pkl")
-        model = joblib.load("models/random_forest_local.pkl")
-        feature_columns = joblib.load("models/feature_columns_local.pkl")
+        pipeline = joblib.load("models/preprocessing_pipeline_multiddos.pkl")
+        model = joblib.load("models/random_forest_multiddos.pkl")
+        feature_columns = joblib.load("models/feature_columns_multiddos.pkl")
         return pipeline, model, feature_columns
     except FileNotFoundError as e:
         st.error(f"Model dosyası bulunamadı: {e}")
@@ -194,14 +184,15 @@ def load_models():
 
 def preprocess_and_predict(df_raw, pipeline, model, feature_columns):
     """CSV verilerini temizler, ön işler ve tahmin üretir."""
-    df = df_raw.copy()
+    df = standardize_columns(df_raw)
 
-    # Sütun isimlerini standartlaştır
-    df.columns = df.columns.str.strip().str.replace(" ", "_")
-
-    # Etiket sütunu varsa ayır
+    # Etiket sütunu varsa ayır ve ikili DDoS formatına (BENIGN / DDoS) çevir
     label_col = next((col for col in ["Label", "label"] if col in df.columns), None)
-    y_true = df[label_col].astype(str).str.strip() if label_col else None
+    if label_col:
+        df = df[df[label_col].astype(str).str.strip() != "Label"]
+        y_true = pd.Series(normalize_binary_labels(df[label_col]), index=df.index)
+    else:
+        y_true = None
 
     X = df.drop(columns=[label_col]) if label_col else df.copy()
 
@@ -231,7 +222,7 @@ def preprocess_and_predict(df_raw, pipeline, model, feature_columns):
     y_pred = model.predict(X_prepared)
     y_prob = model.predict_proba(X_prepared)
 
-    return y_pred, y_prob, y_true
+    return y_pred, y_prob, y_true, df
 
 
 def confusion_matrix_fig(y_true, y_pred):
@@ -323,48 +314,12 @@ def confidence_fig(y_prob, y_pred, ddos_idx: int):
     return fig
 
 
-# ── Yan Menü (Sidebar) ─────────────────────────────────────────────────────────
-with st.sidebar:
-    st.markdown(
-        """
-    <div style='padding: 8px 0 24px 0;'>
-        <div style='font-family: JetBrains Mono, monospace; font-size: 11px; color: #00d4ff; letter-spacing: 0.15em;'>
-            NETGUARD v1.0
-        </div>
-        <div style='font-size: 18px; font-weight: 700; color: #f1f5f9; margin-top: 4px;'>
-            🛡️ Saldırı Tespit Paneli
-        </div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown("**Kullanılan Model**")
-    st.write("Random Forest — Özel eğitilmiş model")
-
-    st.markdown("---")
-    st.markdown(
-        """
-    <div style='font-size: 12px; color: #475569; line-height: 1.8;'>
-        <div style='color: #64748b; font-weight: 600; margin-bottom: 8px;'>Veri Seti</div>
-        CIC-IDS2017 — Cuma DDoS Verisi<br>
-        223.112 kayıt · 78 özellik<br><br>
-        <div style='color: #64748b; font-weight: 600; margin-bottom: 8px;'>Saldırı Türü</div>
-        DDoS (Dağıtık Hizmet Engelleme)<br><br>
-        <div style='color: #64748b; font-weight: 600; margin-bottom: 8px;'>En Başarılı Model</div>
-        Random Forest · F1 ≈ %99.99
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-
 # ── Ana Ekran ──────────────────────────────────────────────────────────────────
 st.markdown(
     """
 <div class='hero'>
     <div class='hero-title'>Ağ <span>Saldırısı Tespit Sistemi</span></div>
-    <p class='hero-sub'>CIC-IDS2017 biçimindeki ağ trafiği dosyalarını yükleyerek DDoS saldırılarını analiz edin · Makine öğrenmesi</p>
+    <p class='hero-sub'>CIC ağ trafiği CSV dosyalarını yükleyerek DDoS saldırılarını analiz edin · Çoklu Veri Seti Modeli</p>
 </div>
 """,
     unsafe_allow_html=True,
@@ -375,15 +330,15 @@ pipeline, model, feature_columns = load_models()
 
 if pipeline is None or model is None or feature_columns is None:
     st.error(
-        "Model dosyaları yüklenemedi. "
-        "models klasöründeki yerel model dosyalarını kontrol edin."
+        "Model dosyaları yüklenemedi. Önce 'python train_model.py' komutunu çalıştırarak "
+        "models klasöründeki *_multiddos.pkl dosyalarını oluşturun."
     )
     st.stop()
 
 # Dosya yükleme alanı
 st.markdown("<div class='section-header'>Ağ Trafiği Verisi Yükle</div>", unsafe_allow_html=True)
 uploaded_file = st.file_uploader(
-    "Ağ trafiğine ait CSV dosyasını yükleyin (CIC-IDS2017 biçimi)",
+    "Ağ trafiğine ait CSV dosyasını yükleyin (CIC-IDS2017 / 2018 / 2019 biçimi)",
     type=["csv"],
     label_visibility="collapsed",
 )
@@ -395,7 +350,7 @@ if uploaded_file is None:
         <div style='font-size: 48px; margin-bottom: 16px;'>📡</div>
         <div style='font-size: 15px; font-weight: 500; color: #475569;'>Analize başlamak için bir CSV dosyası yükleyin</div>
         <div style='font-size: 13px; color: #334155; margin-top: 8px;'>
-            Beklenen biçim: CIC-IDS2017 ağ akışı özellikleri
+            Beklenen biçim: CIC-IDS2017 / CSE-CIC-IDS2018 / CIC-DDoS2019 ağ akışı özellikleri
         </div>
     </div>
     """,
@@ -407,7 +362,7 @@ if uploaded_file is None:
 try:
     with st.spinner("Ağ trafiği analiz ediliyor..."):
         df_raw = pd.read_csv(uploaded_file, low_memory=False)
-        y_pred, y_prob, y_true = preprocess_and_predict(
+        y_pred, y_prob, y_true, df_clean = preprocess_and_predict(
             df_raw,
             pipeline,
             model,
@@ -495,9 +450,8 @@ else:
 # ── Tahmin Örnekleri Tablosu ───────────────────────────────────────────────────
 st.markdown("<div class='section-header'>Tahmin Örnekleri</div>", unsafe_allow_html=True)
 
-results_df = df_raw.copy()
-results_df.columns = results_df.columns.str.strip().str.replace(" ", "_")
-results_df["Tahmin"] = pd.Series(y_pred).map(
+results_df = df_clean.copy()
+results_df["Tahmin"] = pd.Series(y_pred, index=results_df.index).map(
     {"BENIGN": "Normal Trafik", "DDoS": "DDoS Saldırısı"}
 )
 results_df["DDoS_Güven_Skoru"] = (y_prob[:, ddos_idx] * 100).round(2)

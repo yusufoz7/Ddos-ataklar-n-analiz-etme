@@ -10,30 +10,35 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import train_test_split
 
-from src.data_loader import load_data, split_features_target
+from src.data_loader import load_multiple_datasets, split_features_target
 from src.preprocessing import build_pipeline
 
 
-# 1. Dosya yolları
-DATA_PATH = Path("data/Friday-WorkingHours-Afternoon-DDos.csv")
+# 1. Yalnızca yeni 2 eğitim veri seti (Friday 2017 hariç tutuldu)
+TRAIN_FILES = [
+    "data/mendeley_dataset.csv",
+    "data/Syn-training.csv",
+]
+
 MODEL_DIR = Path("models")
 MODEL_DIR.mkdir(exist_ok=True)
 
-# 2. Veri setini yükle ve temizle
-print("Veri seti okunuyor ve temizleniyor...")
-df = load_data(str(DATA_PATH))
+# 2. İki yeni veri setini yükle, sütunları eşleştir ve dengeli birleştir
+print("Yeni eğitim veri setleri yükleniyor ve birleştiriliyor...")
+df = load_multiple_datasets(
+    TRAIN_FILES,
+    max_samples_per_class=60000,
+    random_state=42,
+)
 
 # 3. Özellikleri ve hedef etiketi ayır
 X, y = split_features_target(df, target_col="Label")
+feature_columns = X.columns.tolist()
 
-if not set(y.unique()).issubset({"BENIGN", "DDoS"}):
-    raise ValueError(f"Beklenmeyen sınıf etiketleri tespit edildi: {y.unique()}")
-
-print("Veri boyutu:", df.shape)
-print("\nSınıf dağılımı:")
+print("\nBirleştirilmiş Sınıf Dağılımı:")
 print(y.value_counts())
 
-# 4. Eğitim ve test verilerini ayır
+# 4. Eğitim ve iç doğrulama verilerini ayır (%80 Eğitim / %20 Test)
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
@@ -43,7 +48,7 @@ X_train, X_test, y_train, y_test = train_test_split(
 )
 
 print("\nEğitim verisi:", X_train.shape)
-print("Test verisi:", X_test.shape)
+print("İç test verisi:", X_test.shape)
 
 # 5. Ön işleme hattını yalnızca eğitim verisinde öğren
 print("\nÖn işleme başlıyor...")
@@ -52,8 +57,7 @@ pipeline = build_pipeline()
 X_train_prepared = pipeline.fit_transform(X_train)
 X_test_prepared = pipeline.transform(X_test)
 
-print("Ön işleme tamamlandı.")
-print("İşlenmiş eğitim boyutu:", X_train_prepared.shape)
+print("Ön işleme tamamlandı. İşlenmiş boyut:", X_train_prepared.shape)
 
 # 6. Random Forest modelini eğit
 print("\nRandom Forest modeli eğitiliyor...")
@@ -64,26 +68,23 @@ model = RandomForestClassifier(
 )
 model.fit(X_train_prepared, y_train)
 
-# 7. Test verisinde değerlendir
-print("\nTest verisinde tahmin yapılıyor...")
+# 7. İç Test Seti Değerlendirmesi
+print("\n=== İÇ TEST SETİ SONUÇLARI (%20 Ayrılmış Veri) ===")
 y_pred = model.predict(X_test_prepared)
-
-print("\nDoğruluk (Accuracy):", round(accuracy_score(y_test, y_pred), 4))
+print("Doğruluk (Accuracy):", round(accuracy_score(y_test, y_pred), 4))
 print("Macro F1 Skoru:", round(f1_score(y_test, y_pred, average="macro"), 4))
-
 print("\nSınıflandırma Raporu:")
 print(classification_report(y_test, y_pred, digits=4))
-
-print("Karışıklık Matrisi (satırlar gerçek, sütunlar tahmin):")
-print("Sınıf sırası:", list(model.classes_))
+print("Karışıklık Matrisi:")
 print(confusion_matrix(y_test, y_pred, labels=model.classes_))
 
-# 8. Modeli, ön işleme hattını ve beklenen sütun listesini kaydet
-joblib.dump(pipeline, MODEL_DIR / "preprocessing_pipeline_local.pkl")
-joblib.dump(model, MODEL_DIR / "random_forest_local.pkl")
-joblib.dump(X_train.columns.tolist(), MODEL_DIR / "feature_columns_local.pkl")
+# 8. Yeni modeli ayrı dosyalar olarak kaydet (eski 2017 modelini ezmez)
+joblib.dump(pipeline, MODEL_DIR / "preprocessing_pipeline_multiddos.pkl")
+joblib.dump(model, MODEL_DIR / "random_forest_multiddos.pkl")
+joblib.dump(feature_columns, MODEL_DIR / "feature_columns_multiddos.pkl")
 
 print("\nEğitim başarıyla tamamlandı.")
-print("Model: models/random_forest_local.pkl")
-print("Ön işleme hattı: models/preprocessing_pipeline_local.pkl")
-print("Özellik sütunları: models/feature_columns_local.pkl")
+print("Kaydedilen dosyalar:")
+print("- models/random_forest_multiddos.pkl")
+print("- models/preprocessing_pipeline_multiddos.pkl")
+print("- models/feature_columns_multiddos.pkl")
