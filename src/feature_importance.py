@@ -3,53 +3,72 @@ import numpy as np
 import pandas as pd
 
 
-def plot_feature_importance(model, feature_names: list, top_n: int = 15, title: str = "Feature Importance"):
+def plot_feature_importance(
+    model,
+    feature_names: list,
+    top_n: int = 15,
+    title: str = "Özellik Önemi (Feature Importance)",
+    show: bool = True,
+):
     """
-    Plot top N most important features from a tree-based model.
+    Ağaç tabanlı bir modeldeki en önemli ilk N özelliği yatay çubuk grafik olarak çizer.
 
-    Parameters
-    ----------
-    model        : fitted tree-based model (e.g. RandomForestClassifier)
-    feature_names: list of feature names after preprocessing
-    top_n        : number of top features to display
-    title        : plot title
+    Parametreler
+    ------------
+    model         : Eğitilmiş ağaç tabanlı model (örn. RandomForestClassifier)
+    feature_names : Ön işleme sonrası kalan özellik adları listesi
+    top_n         : Gösterilecek en önemli özellik sayısı
+    title         : Grafik başlığı
+    show          : True ise grafiği ekranda gösterir
     """
     if not hasattr(model, "feature_importances_"):
-        raise ValueError("Model does not have feature_importances_. Use a tree-based model.")
+        raise ValueError(
+            "Modelde 'feature_importances_' niteliği bulunmuyor. Ağaç tabanlı bir model kullanın."
+        )
 
     importances = model.feature_importances_
+    top_n = min(top_n, len(importances))
     top_idx = np.argsort(importances)[-top_n:]
 
-    plt.figure(figsize=(10, 6))
-    plt.barh(range(top_n), importances[top_idx], color="steelblue")
-    plt.yticks(range(top_n), [feature_names[i] for i in top_idx])
-    plt.xlabel("Importance Score")
-    plt.title(title)
-    plt.tight_layout()
-    plt.show()
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.barh(range(top_n), importances[top_idx], color="steelblue")
+    ax.set_yticks(range(top_n))
+    ax.set_yticklabels([feature_names[i] for i in top_idx])
+    ax.set_xlabel("Önem Skoru")
+    ax.set_title(title)
+    fig.tight_layout()
+
+    if show:
+        plt.show()
+
+    return fig
 
 
 def get_top_features(model, feature_names: list, top_n: int = 15) -> pd.DataFrame:
     """
-    Return a DataFrame of the top N most important features and their scores.
+    En önemli ilk N özelliği ve önem skorlarını içeren bir DataFrame döndürür.
 
-    Parameters
-    ----------
-    model        : fitted tree-based model
-    feature_names: list of feature names after preprocessing
-    top_n        : number of top features to return
+    Parametreler
+    ------------
+    model         : Eğitilmiş ağaç tabanlı model
+    feature_names : Ön işleme sonrası kalan özellik adları listesi
+    top_n         : Döndürülecek en önemli özellik sayısı
 
-    Returns
-    -------
-    pd.DataFrame with columns ['feature', 'importance'] sorted descending
+    Dönüş
+    -----
+    Azalan şekilde sıralanmış ['feature', 'importance'] sütunlu pd.DataFrame
     """
     if not hasattr(model, "feature_importances_"):
-        raise ValueError("Model does not have feature_importances_. Use a tree-based model.")
+        raise ValueError(
+            "Modelde 'feature_importances_' niteliği bulunmuyor. Ağaç tabanlı bir model kullanın."
+        )
 
     importances = model.feature_importances_
-    df = pd.DataFrame({
-        "feature": feature_names,
-        "importance": importances
-    }).sort_values("importance", ascending=False).head(top_n).reset_index(drop=True)
+    df = (
+        pd.DataFrame({"feature": feature_names, "importance": importances})
+        .sort_values("importance", ascending=False)
+        .head(top_n)
+        .reset_index(drop=True)
+    )
 
     return df
