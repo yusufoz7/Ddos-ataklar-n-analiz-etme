@@ -78,6 +78,7 @@ DROP_META_COLS = {
     "Src_Port",
     "Destination_IP",
     "Dst_IP",
+    "Destination_Port",  # Port numarasına aşırı bağlanmayı önlemek için çıkarıldı
     "Timestamp",
     "SimillarHTTP",
     "Inbound",

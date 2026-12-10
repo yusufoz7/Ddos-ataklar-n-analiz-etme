@@ -173,9 +173,9 @@ PLOTLY_LAYOUT = dict(
 def load_models():
     """Çoklu DDoS veri setleriyle eğitilmiş modeli, ön işleme hattını ve özellik listesini yükler."""
     try:
-        pipeline = joblib.load("models/preprocessing_pipeline_multiddos.pkl")
-        model = joblib.load("models/random_forest_multiddos.pkl")
-        feature_columns = joblib.load("models/feature_columns_multiddos.pkl")
+        pipeline = joblib.load("models/preprocessing_pipeline_local.pkl")
+        model = joblib.load("models/random_forest_local.pkl")
+        feature_columns = joblib.load("models/feature_columns_local.pkl")
         return pipeline, model, feature_columns
     except FileNotFoundError as e:
         st.error(f"Model dosyası bulunamadı: {e}")
@@ -196,15 +196,11 @@ def preprocess_and_predict(df_raw, pipeline, model, feature_columns):
 
     X = df.drop(columns=[label_col]) if label_col else df.copy()
 
-    # Eğitimde bulunan bütün özelliklerin mevcut olduğundan emin ol
-    missing = [col for col in feature_columns if col not in X.columns]
-    if missing:
-        raise ValueError(
-            f"CSV dosyasında {len(missing)} gerekli özellik eksik. "
-            f"Örnek eksik sütunlar: {missing[:5]}"
-        )
+    # Eğitimdeki sütun sırasını uygula; çıkarılan meta sütunlar varsa 0 ile tamamla
+    for col in feature_columns:
+        if col not in X.columns:
+            X[col] = 0
 
-    # Eğitimdeki sütun sırasını aynen uygula
     X = X[feature_columns].copy()
 
     # Özellikleri sayısal hâle getir

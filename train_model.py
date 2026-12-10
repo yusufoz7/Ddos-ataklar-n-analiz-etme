@@ -16,6 +16,7 @@ from src.preprocessing import build_pipeline
 
 # 1. Yalnızca yeni 2 eğitim veri seti (Friday 2017 hariç tutuldu)
 TRAIN_FILES = [
+    "data/Friday-WorkingHours-Afternoon-DDos.csv",
     "data/mendeley_dataset.csv",
     "data/Syn-training.csv",
 ]
@@ -62,7 +63,9 @@ print("Ön işleme tamamlandı. İşlenmiş boyut:", X_train_prepared.shape)
 # 6. Random Forest modelini eğit
 print("\nRandom Forest modeli eğitiliyor...")
 model = RandomForestClassifier(
-    n_estimators=100,
+    n_estimators=150,
+    max_depth=20,
+    min_samples_leaf=5,
     random_state=42,
     n_jobs=-1,
 )
@@ -79,9 +82,9 @@ print("Karışıklık Matrisi:")
 print(confusion_matrix(y_test, y_pred, labels=model.classes_))
 
 # 8. Yeni modeli ayrı dosyalar olarak kaydet (eski 2017 modelini ezmez)
-joblib.dump(pipeline, MODEL_DIR / "preprocessing_pipeline_multiddos.pkl")
-joblib.dump(model, MODEL_DIR / "random_forest_multiddos.pkl")
-joblib.dump(feature_columns, MODEL_DIR / "feature_columns_multiddos.pkl")
+joblib.dump(pipeline, MODEL_DIR / "preprocessing_pipeline_local.pkl")
+joblib.dump(model, MODEL_DIR / "random_forest_local.pkl")
+joblib.dump(feature_columns, MODEL_DIR / "feature_columns_local.pkl")
 
 print("\nEğitim başarıyla tamamlandı.")
 print("Kaydedilen dosyalar:")
