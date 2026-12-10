@@ -1,45 +1,49 @@
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 
 def load_data(filepath: str) -> pd.DataFrame:
     """
-    Load CICIDS2017 CSV file and return a cleaned DataFrame.
-    Handles column name formatting, infinite values, negative values, and duplicates.
+    CICIDS2017 CSV dosyasını yükler ve temizlenmiş bir DataFrame döndürür.
+    Sütun adı standartlaştırma, sonsuz değer, negatif değer ve tekrar eden satır temizliğini yapar.
     """
-    df = pd.read_csv(filepath)
+    df = pd.read_csv(filepath, low_memory=False)
 
-    # Standardize column names
-    df.columns = df.columns.str.strip().str.replace(' ', '_')
+    # Sütun adlarını standartlaştır
+    df.columns = df.columns.str.strip().str.replace(" ", "_")
 
-    # Replace infinite values with NaN
+    # Sonsuz değerleri eksik değere (NaN) çevir
     df.replace([np.inf, -np.inf], np.nan, inplace=True)
 
-    # Mask negative values in numeric columns
+    # Sayısal sütunlardaki negatif değerleri maskele (NaN yap)
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
     df[numeric_cols] = df[numeric_cols].mask(df[numeric_cols] < 0)
 
-    # Remove duplicates
-    before = df.shape[0]
+    # Tekrar eden satırları kaldır
+    onceki_satir = df.shape[0]
     df.drop_duplicates(inplace=True)
-    after = df.shape[0]
-    print(f"Removed {before - after} duplicate rows. New shape: {df.shape}")
+    sonraki_satir = df.shape[0]
+    print(f"{onceki_satir - sonraki_satir} adet tekrar eden satır silindi. Yeni boyut: {df.shape}")
 
     return df
 
 
 def split_features_target(df: pd.DataFrame, target_col: str = "Label"):
     """
-    Split DataFrame into features (X) and target (y).
+    DataFrame'i özellikler (X) ve hedef etiket (y) olarak ayırır.
     """
+    if target_col not in df.columns:
+        raise ValueError(f"Hedef sütun bulunamadı: '{target_col}'")
+
     X = df.drop(columns=[target_col])
-    y = df[target_col]
+    y = df[target_col].astype(str).str.strip()
     return X, y
 
 
 if __name__ == "__main__":
     import sys
+
     if len(sys.argv) > 1:
-        df = load_data(sys.argv[1])
-        print(df.shape)
-        print(df["Label"].value_counts())
+        veri = load_data(sys.argv[1])
+        print("Veri boyutu:", veri.shape)
+        print(veri["Label"].value_counts())

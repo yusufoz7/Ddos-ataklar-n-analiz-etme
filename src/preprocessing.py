@@ -9,13 +9,13 @@ from sklearn.preprocessing import StandardScaler
 
 class SkewnessLogTransformer(BaseEstimator, TransformerMixin):
     """
-    Automatically detects skewed features and applies log1p transformation.
-    Also detects and drops constant features (zero variance / NaN skewness).
+    Çarpık (skewed) dağılıma sahip özellikleri otomatik tespit edip log1p dönüşümü uygular.
+    Ayrıca sabit (varyansı sıfır / NaN çarpıklığa sahip) özellikleri tespit edip çıkarır.
 
-    Parameters
-    ----------
+    Parametreler
+    ------------
     skewness_threshold : float
-        Features with skewness above this value will be log-transformed. Default 1.0.
+        Çarpıklık değeri bu eşiğin üzerinde olan özelliklere log dönüşümü uygulanır. Varsayılan: 1.0.
     """
 
     def __init__(self, skewness_threshold: float = 1.0):
@@ -24,25 +24,32 @@ class SkewnessLogTransformer(BaseEstimator, TransformerMixin):
         self.const_features_ = []
 
     def fit(self, X, y=None):
-        skewness = X.select_dtypes(include=[np.number]).apply(
-            lambda x: skew(x.dropna())
-        )
+        X_temiz = X.copy()
+        numeric_cols = X_temiz.select_dtypes(include=[np.number]).columns
+        X_temiz[numeric_cols] = X_temiz[numeric_cols].mask(X_temiz[numeric_cols] < 0)
+
+        skewness = X_temiz[numeric_cols].apply(lambda x: skew(x.dropna()))
 
         self.skewed_features_ = skewness[
             skewness > self.skewness_threshold
         ].index.tolist()
 
-        self.const_features_ = skewness[
-            pd.isna(skewness)
-        ].index.tolist()
+        self.const_features_ = skewness[pd.isna(skewness)].index.tolist()
 
-        print(f"Features to log transform: {len(self.skewed_features_)}")
-        print(f"Constant features to drop: {len(self.const_features_)}")
+        print(f"Log dönüşümü uygulanacak özellik sayısı: {len(self.skewed_features_)}")
+        print(f"Çıkarılacak sabit özellik sayısı: {len(self.const_features_)}")
 
         return self
 
     def transform(self, X, y=None):
         X_transformed = X.copy()
+
+        # Canlı tahmin (inference) sırasında gelebilecek sonsuz ve negatif değerlere karşı koruma
+        X_transformed.replace([np.inf, -np.inf], np.nan, inplace=True)
+        numeric_cols = X_transformed.select_dtypes(include=[np.number]).columns
+        X_transformed[numeric_cols] = X_transformed[numeric_cols].mask(
+            X_transformed[numeric_cols] < 0
+        )
 
         for feature in self.skewed_features_:
             if feature in X_transformed.columns:
@@ -57,10 +64,10 @@ class SkewnessLogTransformer(BaseEstimator, TransformerMixin):
 
 def build_pipeline() -> Pipeline:
     """
-    Build and return the full preprocessing pipeline:
-      1. SkewnessLogTransformer — log-transforms skewed features, drops constants
-      2. SimpleImputer          — median imputation for remaining NaNs
-      3. StandardScaler         — standardize features
+    Tam ön işleme hattını (pipeline) oluşturur ve döndürür:
+    1. SkewnessLogTransformer — Çarpık özelliklere log dönüşümü uygular, sabit sütunları atar
+    2. SimpleImputer          — Kalan eksik değerleri medyan ile doldurur
+    3. StandardScaler         — Özellikleri standartlaştırır
     """
     pipeline = Pipeline([
         ("treat_skewness", SkewnessLogTransformer(skewness_threshold=1.0)),
@@ -72,7 +79,7 @@ def build_pipeline() -> Pipeline:
 
 def get_feature_names(pipeline: Pipeline, X_train: pd.DataFrame) -> list:
     """
-    Return feature names after preprocessing (excludes dropped constant features).
+    Ön işleme sonrası kalan özellik adlarını döndürür (çıkarılan sabit özellikler hariç).
     """
     const_features = pipeline.named_steps["treat_skewness"].const_features_
     return [col for col in X_train.columns if col not in const_features]

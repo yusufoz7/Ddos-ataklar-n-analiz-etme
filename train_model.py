@@ -1,10 +1,6 @@
+from pathlib import Path
 
 import joblib
-import numpy as np
-import pandas as pd
-
-from pathlib import Path
-from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score,
@@ -12,49 +8,32 @@ from sklearn.metrics import (
     confusion_matrix,
     f1_score,
 )
+from sklearn.model_selection import train_test_split
 
+from src.data_loader import load_data, split_features_target
 from src.preprocessing import build_pipeline
 
 
 # 1. Dosya yolları
 DATA_PATH = Path("data/Friday-WorkingHours-Afternoon-DDos.csv")
 MODEL_DIR = Path("models")
-
 MODEL_DIR.mkdir(exist_ok=True)
 
-# 2. Veri setini oku
-print("Veri seti okunuyor...")
-df = pd.read_csv(DATA_PATH, low_memory=False)
+# 2. Veri setini yükle ve temizle
+print("Veri seti okunuyor ve temizleniyor...")
+df = load_data(str(DATA_PATH))
 
-# 3. Sütun adlarını standartlaştır
-df.columns = df.columns.str.strip().str.replace(" ", "_")
-
-# Etiket sütunu bulunmalı
-if "Label" not in df.columns:
-    raise ValueError("Label sütunu bulunamadı!")
-
-# Notebook ile uyumlu olacak şekilde tekrarları kaldır
-df.drop_duplicates(inplace=True)
-
-# Sonsuz değerleri eksik değere çevir
-df.replace([np.inf, -np.inf], np.nan, inplace=True)
-
-# Negatif sayısal değerleri eksik değer olarak ele al
-numeric_cols = df.select_dtypes(include=[np.number]).columns
-df[numeric_cols] = df[numeric_cols].mask(df[numeric_cols] < 0)
-
-# 4. Özellikleri ve hedef etiketi ayır
-X = df.drop(columns=["Label"])
-y = df["Label"].astype(str).str.strip()
+# 3. Özellikleri ve hedef etiketi ayır
+X, y = split_features_target(df, target_col="Label")
 
 if not set(y.unique()).issubset({"BENIGN", "DDoS"}):
-    raise ValueError(f"Beklenmeyen etiketler: {y.unique()}")
+    raise ValueError(f"Beklenmeyen sınıf etiketleri tespit edildi: {y.unique()}")
 
 print("Veri boyutu:", df.shape)
 print("\nSınıf dağılımı:")
 print(y.value_counts())
 
-# 5. Eğitim ve test verilerini ayır
+# 4. Eğitim ve test verilerini ayır
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
@@ -66,7 +45,7 @@ X_train, X_test, y_train, y_test = train_test_split(
 print("\nEğitim verisi:", X_train.shape)
 print("Test verisi:", X_test.shape)
 
-# 6. Ön işleme hattını yalnızca eğitim verisinde öğren
+# 5. Ön işleme hattını yalnızca eğitim verisinde öğren
 print("\nÖn işleme başlıyor...")
 pipeline = build_pipeline()
 
@@ -76,40 +55,35 @@ X_test_prepared = pipeline.transform(X_test)
 print("Ön işleme tamamlandı.")
 print("İşlenmiş eğitim boyutu:", X_train_prepared.shape)
 
-# 7. Random Forest modelini eğit
-print("\nRandom Forest eğitiliyor...")
+# 6. Random Forest modelini eğit
+print("\nRandom Forest modeli eğitiliyor...")
 model = RandomForestClassifier(
     n_estimators=100,
     random_state=42,
     n_jobs=-1,
 )
-
 model.fit(X_train_prepared, y_train)
 
-# 8. Daha önce eğitimde kullanılmamış test verisinde değerlendir
+# 7. Test verisinde değerlendir
 print("\nTest verisinde tahmin yapılıyor...")
 y_pred = model.predict(X_test_prepared)
 
-print("\nAccuracy:", round(accuracy_score(y_test, y_pred), 4))
-print("Macro F1:", round(f1_score(y_test, y_pred, average="macro"), 4))
+print("\nDoğruluk (Accuracy):", round(accuracy_score(y_test, y_pred), 4))
+print("Macro F1 Skoru:", round(f1_score(y_test, y_pred, average="macro"), 4))
 
-print("\nSınıflandırma raporu:")
+print("\nSınıflandırma Raporu:")
 print(classification_report(y_test, y_pred, digits=4))
 
-print("Karışıklık matrisi (satırlar gerçek, sütunlar tahmin):")
+print("Karışıklık Matrisi (satırlar gerçek, sütunlar tahmin):")
 print("Sınıf sırası:", list(model.classes_))
 print(confusion_matrix(y_test, y_pred, labels=model.classes_))
 
-# 9. Kendi modelimizi ayrı dosyalara kaydet
-joblib.dump(
-    pipeline,
-    MODEL_DIR / "preprocessing_pipeline_local.pkl",
-)
-joblib.dump(
-    model,
-    MODEL_DIR / "random_forest_local.pkl",
-)
+# 8. Modeli, ön işleme hattını ve beklenen sütun listesini kaydet
+joblib.dump(pipeline, MODEL_DIR / "preprocessing_pipeline_local.pkl")
+joblib.dump(model, MODEL_DIR / "random_forest_local.pkl")
+joblib.dump(X_train.columns.tolist(), MODEL_DIR / "feature_columns_local.pkl")
 
-print("\nEğitim tamamlandı.")
+print("\nEğitim başarıyla tamamlandı.")
 print("Model: models/random_forest_local.pkl")
-print("Ön işleme: models/preprocessing_pipeline_local.pkl")
+print("Ön işleme hattı: models/preprocessing_pipeline_local.pkl")
+print("Özellik sütunları: models/feature_columns_local.pkl")
