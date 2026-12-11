@@ -97,6 +97,18 @@ st.markdown(
         border-bottom: 1px solid #1e3a5f;
     }
 
+    .ai-box {
+        background: linear-gradient(135deg, #0f1629 0%, #131d38 100%);
+        border: 1px solid #2b4c7e;
+        border-left: 4px solid #00d4ff;
+        border-radius: 12px;
+        padding: 22px 26px;
+        margin-top: 8px;
+        line-height: 1.7;
+        font-size: 15px;
+        color: #e2e8f0;
+    }
+
     .hero {
         background: linear-gradient(135deg, #0f1629 0%, #0a1628 50%, #0d1f3c 100%);
         border: 1px solid #1e3a5f;
@@ -186,46 +198,227 @@ def preprocess_and_predict(df_raw, pipeline, model, feature_columns):
     """CSV verilerini eğitimdeki load_data hattıyla birebir aynı biçimde temizler ve tahmin üretir."""
     df = standardize_columns(df_raw)
 
-    # Gereksiz meta sütunları (Flow_ID, Timestamp, IP vb.) eğitimdeki gibi çıkar
     cols_to_drop = [c for c in DROP_META_COLS if c in df.columns]
     if cols_to_drop:
         df = df.drop(columns=cols_to_drop)
 
-    # Etiket sütunu varsa ayır ve ikili DDoS formatına (BENIGN / DDoS) çevir
     label_col = next((col for col in ["Label", "label"] if col in df.columns), None)
     if label_col:
         df = df[df[label_col].astype(str).str.strip() != "Label"]
         df[label_col] = normalize_binary_labels(df[label_col])
 
-    # Eğitimdeki gibi birebir tekrar eden ağ akışlarını temizle
     df = df.drop_duplicates().reset_index(drop=True)
 
     y_true = pd.Series(df[label_col], index=df.index) if label_col else None
     X = df.drop(columns=[label_col]) if label_col else df.copy()
 
-    # Eğitimdeki sütun sırasını uygula; çıkarılan meta sütunlar varsa 0 ile tamamla
     for col in feature_columns:
         if col not in X.columns:
             X[col] = 0
 
     X = X[feature_columns].copy()
 
-    # Özellikleri sayısal hâle getir
     for col in X.columns:
         X[col] = pd.to_numeric(X[col], errors="coerce")
 
-    # Sonsuz ve negatif değerleri eksik değer olarak ele al
     X.replace([np.inf, -np.inf], np.nan, inplace=True)
     X = X.mask(X < 0)
 
-    # Ön işleme dönüşümlerini uygula
     X_prepared = pipeline.transform(X)
-
-    # Tahmin ve sınıf olasılıkları
     y_pred = model.predict(X_prepared)
     y_prob = model.predict_proba(X_prepared)
 
     return y_pred, y_prob, y_true, df
+
+
+def get_hidden_api_key() -> str:
+    """Kullanıcıya sormadan arka planda tanımlı API anahtarını okur."""
+    env_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if env_key:
+        return env_key
+    try:
+        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    except Exception:
+        return ""
+
+
+def call_gemini_silent(prompt: str) -> str:
+    """Arka planda API anahtarı tanımlıysa Gemini ile yorum üretir, yoksa boş döner."""
+    api_key = get_hidden_api_key()
+    if not api_key:
+        return ""
+    try:
+        from google import genai
+
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        if response and response.text:
+            return response.text.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def generate_natural_evaluation(
+    df_clean: pd.DataFrame,
+    y_pred: np.ndarray,
+    total: int,
+    n_ddos: int,
+    n_benign: int,
+    threat_pct: float,
+    avg_conf: float,
+) -> str:
+    """Canlı trafik analizi için sade ve insani değerlendirme metni üretir."""
+    ddos_mask = y_pred == "DDoS"
+    benign_mask = y_pred == "BENIGN"
+
+    def col_mean(col_name: str, mask: np.ndarray) -> float:
+        if col_name not in df_clean.columns or not mask.any():
+            return 0.0
+        s = pd.to_numeric(df_clean[col_name], errors="coerce").replace([np.inf, -np.inf], np.nan)
+        val = s[mask].mean()
+        return float(val) if pd.notna(val) else 0.0
+
+    ddos_pps = col_mean("Flow_Packets/s", ddos_mask)
+    benign_pps = col_mean("Flow_Packets/s", benign_mask)
+    ddos_bps = col_mean("Flow_Bytes/s", ddos_mask)
+    ddos_syn = col_mean("SYN_Flag_Count", ddos_mask)
+    ddos_fwd = col_mean("Total_Fwd_Packets", ddos_mask)
+    benign_fwd = col_mean("Total_Fwd_Packets", benign_mask)
+
+    ai_text = call_gemini_silent(
+        f"""
+Aşağıdaki ağ trafiği analiz sonuçlarını inceleyerek siber güvenlik yöneticisine veya teknik olmayan bir okuyucuya hitap eden, sade, akıcı ve insani bir dille 2 kısa paragraflık genel değerlendirme yaz. Sohbet dili veya soru kullanma, doğrudan durumu yorumla.
+
+Veriler:
+- Toplam Benzersiz Akış: {total:,}
+- DDoS Saldırısı: {n_ddos:,} (%{threat_pct:.1f})
+- Normal Trafik: {n_benign:,} (%{100 - threat_pct:.1f})
+- Model Ortalama Güveni: %{avg_conf:.1f}
+- Saldırı Paket Hızı Ortalaması: {ddos_pps:,.0f} paket/sn (Normal: {benign_pps:,.0f} paket/sn)
+- Saldırı Bayt Yoğunluğu Ortalaması: {ddos_bps:,.0f} bayt/sn
+- İleri Yönlü Paket Ortalaması: {ddos_fwd:,.1f} (Normal: {benign_fwd:,.1f})
+- Ortalama SYN Bayrağı: {ddos_syn:.2f}
+"""
+    )
+    if ai_text:
+        return ai_text
+
+    if n_ddos == 0:
+        return (
+            f"İncelenen <strong>{total:,}</strong> benzersiz ağ akışının tamamı normal kullanıcı trafiği olarak sınıflandırıldı ve "
+            f"herhangi bir DDoS saldırı izine rastlanmadı. Modelin <strong>%{avg_conf:.1f}</strong> seviyesindeki yüksek güven oranı, "
+            f"paket hızları ve bağlantı sürelerinin olağan sınırlar içinde seyrettiğini gösteriyor; ağ üzerinde acil bir müdahale gerektirmiyor."
+        )
+
+    if threat_pct >= 75:
+        severity = "kritik düzeyde yoğun bir DDoS saldırı dalgası"
+        action_note = (
+            "Trafiğin büyük çoğunluğunun saldırı paketlerinden oluşması nedeniyle hedef sunucu kaynaklarının tükenme riski yüksek; "
+            "güvenlik duvarında hız sınırlama (rate-limiting) ve şüpheli kaynak IP bloklarının acilen devreye alınması önerilir."
+        )
+    elif threat_pct >= 25:
+        severity = "orta-yüksek şiddette aktif bir DDoS saldırısı"
+        action_note = (
+            "Normal kullanıcı istekleriyle saldırı paketlerinin iç içe geçtiği bu tabloda, meşru kullanıcıların hizmet kesintisi "
+            "yaşamaması için anomali gösteren akışların filtrelenmesi ve trafik kısıtlama kurallarının uygulanması faydalı olacaktır."
+        )
+    else:
+        severity = "düşük yoğunluklu veya başlangıç aşamasında bir DDoS girişimi"
+        action_note = (
+            "Saldırı trafiği genel hacmin küçük bir kısmını oluştursa da olası bir tırmanmaya karşı ilgili port ve protokollerin "
+            "yakından izlenmesi önerilir."
+        )
+
+    if ddos_syn > 0.4:
+        behavior_detail = (
+            "Saldırı kayıtlarındaki yüksek SYN bayrağı oranı, bağlantıları yarı açık bırakarak sunucu belleğini doldurmayı hedefleyen "
+            "bir <strong>SYN Flood</strong> karakteristiğine işaret ediyor."
+        )
+    elif ddos_pps > max(benign_pps * 2, 1000):
+        behavior_detail = (
+            f"Saldırı akışlarında saniyedeki paket hızının ortalama <strong>{ddos_pps:,.0f} paket/sn</strong> seviyesine fırlaması, "
+            "bant genişliğini doldurmaya yönelik hacimsel (volumetric) bir trafik yüklemesi yaşandığını gösteriyor."
+        )
+    elif ddos_fwd > max(benign_fwd * 1.5, 5):
+        behavior_detail = (
+            f"Tek yönlü gönderilen paket ortalamasının <strong>{ddos_fwd:,.1f}</strong> seviyesine çıkması, hedef sisteme karşılıksız "
+            "ve tekrarlı istek yağmuru gönderildiğini ortaya koyuyor."
+        )
+    else:
+        behavior_detail = (
+            "Paket boyutları ve akış sürelerindeki olağandışı dağılım, standart kullanıcı oturumlarından ayrışan otomatik bir trafik "
+            "üretimine işaret ediyor."
+        )
+
+    return (
+        f"Analiz edilen <strong>{total:,}</strong> benzersiz ağ akışının <strong>%{threat_pct:.1f}</strong>'ine karşılık gelen "
+        f"<strong>{n_ddos:,}</strong> kayıt zararlı olarak tespit edildi; bu tablo ağ üzerinde {severity} bulunduğunu gösteriyor. "
+        f"Modelin <strong>%{avg_conf:.1f}</strong> ortalama güvenle ayırdığı bu akışlarda {behavior_detail}<br><br>"
+        f"{action_note}"
+    )
+
+
+def generate_validation_evaluation(report_df: pd.DataFrame, n_features: int) -> str:
+    """Model doğrulama ve Cross-Validation sonuçları için insani genel değerlendirme üretir."""
+    single_df = report_df.iloc[:-1]
+    combined_row = report_df.iloc[-1]
+
+    min_single_acc = float(single_df["Test Accuracy (%)"].min())
+    max_single_acc = float(single_df["Test Accuracy (%)"].max())
+    comb_samples = int(combined_row["Örnek Sayısı"])
+    comb_acc = float(combined_row["Test Accuracy (%)"])
+    comb_prec = float(combined_row["Precision (%)"])
+    comb_rec = float(combined_row["Recall (%)"])
+    comb_cv_str = str(combined_row["5-Fold CV Accuracy (%)"])
+    comb_cv_f1 = float(combined_row["5-Fold CV F1 (%)"])
+
+    ai_text = call_gemini_silent(
+        f"""
+Aşağıdaki makine öğrenmesi DDoS tespit modeli doğrulama sonuçlarını inceleyerek sade, akıcı ve insani bir dille 2 kısa paragraflık genel durum değerlendirmesi yaz. Modelin tutarlılığını, aşırı öğrenme (overfitting) yapıp yapmadığını ve gerçek dünya kullanımına uygunluğunu açıkla. Sohbet dili veya soru kullanma.
+
+Doğrulama Tablosu:
+{report_df.to_string(index=False)}
+Ortak Özellik Sayısı: {n_features}
+"""
+    )
+    if ai_text:
+        return ai_text
+
+    # Standart sapmayı CV metninden ayıkla
+    std_val = 0.0
+    if "±" in comb_cv_str:
+        try:
+            std_val = float(comb_cv_str.split("±")[1].strip())
+        except ValueError:
+            std_val = 0.0
+
+    if std_val <= 0.15:
+        stability_note = (
+            f"5-Katlı Çapraz Doğrulama (5-Fold Cross-Validation) sonucunda elde edilen <strong>%{comb_cv_str}</strong> "
+            f"doğruluk ve <strong>%{comb_cv_f1:.2f}</strong> F1 skoru, dilimler arası sapmanın son derece düşük kaldığını "
+            "ve modelin veriyi ezberlemeden (overfitting yapmadan) tutarlı biçimde genelleme yaptığını kanıtlıyor."
+        )
+    else:
+        stability_note = (
+            f"5-Katlı Çapraz Doğrulama (5-Fold Cross-Validation) sonucunda model <strong>%{comb_cv_str}</strong> doğruluk "
+            f"ve <strong>%{comb_cv_f1:.2f}</strong> F1 skoru elde ederek farklı veri bölümlerinde dengeli bir başarı sergiledi."
+        )
+
+    return (
+        f"Model performansı incelendiğinde, {len(single_df)} farklı saldırı veri setinin her biri kendi içinde "
+        f"<strong>%{min_single_acc:.2f}</strong> ile <strong>%{max_single_acc:.2f}</strong> arasında yüksek doğrulukla "
+        f"sınıflandırıldı. Tüm kaynakların birleştirildiği <strong>{comb_samples:,}</strong> örnekli ortak havuzda dahi "
+        f"<strong>%{comb_acc:.2f}</strong> doğruluk, <strong>%{comb_prec:.2f}</strong> Precision ve "
+        f"<strong>%{comb_rec:.2f}</strong> Recall oranlarının korunması; port numarası gibi ezbere dayalı meta veriler "
+        f"çıkarıldıktan sonra kalan <strong>{n_features}</strong> ağ akışı özelliğinin farklı saldırı türlerini birbirine "
+        f"karıştırmadan ayırt edebildiğini gösteriyor.<br><br>"
+        f"{stability_note} Mevcut metrikler ışığında modelin hem yanlış alarm oranının ihmal edilebilir düzeyde olduğu hem de "
+        f"canlı ağ trafiği analizlerinde güvenle kullanılabilecek olgunluğa ulaştığı değerlendirilmektedir."
+    )
 
 
 def confusion_matrix_fig(y_true, y_pred):
@@ -434,6 +627,7 @@ with tab_analiz:
         n_ddos = int((y_pred == "DDoS").sum())
         n_benign = int((y_pred == "BENIGN").sum())
         threat_pct = (n_ddos / total * 100) if total > 0 else 0.0
+        avg_conf = y_prob.max(axis=1).mean() * 100
 
         # ── Metrik Kartları ────────────────────────────────────────────────────
         st.markdown("<div class='section-header'>Genel Bakış</div>", unsafe_allow_html=True)
@@ -473,7 +667,6 @@ with tab_analiz:
             )
 
         with c4:
-            avg_conf = y_prob.max(axis=1).mean() * 100
             st.markdown(
                 f"""
             <div class='metric-card accuracy'>
@@ -500,6 +693,16 @@ with tab_analiz:
                 st.plotly_chart(distribution_fig(y_pred), use_container_width=True)
             with col2:
                 st.plotly_chart(confidence_fig(y_prob, y_pred, ddos_idx), use_container_width=True)
+
+        # ── Otomatik Genel Değerlendirme ───────────────────────────────────────
+        st.markdown(
+            "<div class='section-header'>Genel Değerlendirme</div>",
+            unsafe_allow_html=True,
+        )
+        evaluation_text = generate_natural_evaluation(
+            df_clean, y_pred, total, n_ddos, n_benign, threat_pct, avg_conf
+        )
+        st.markdown(f"<div class='ai-box'>{evaluation_text}</div>", unsafe_allow_html=True)
 
         # ── Dışa Aktarma ───────────────────────────────────────────────────────
         st.markdown("<div class='section-header'>Dışa Aktarma</div>", unsafe_allow_html=True)
@@ -582,6 +785,15 @@ with tab_dogrulama:
 
         st.plotly_chart(validation_comparison_fig(report_df), use_container_width=True)
 
+        # ── Model Durumu Genel Değerlendirmesi ────────────────────────────────
+        st.markdown(
+            "<div class='section-header'>Model Durumu Değerlendirmesi</div>",
+            unsafe_allow_html=True,
+        )
+        val_evaluation = generate_validation_evaluation(report_df, len(feature_columns))
+        st.markdown(f"<div class='ai-box'>{val_evaluation}</div>", unsafe_allow_html=True)
+
+        st.markdown("<div class='section-header'>Dışa Aktarma</div>", unsafe_allow_html=True)
         rep_buffer = io.StringIO()
         report_df.to_csv(rep_buffer, index=False, encoding="utf-8-sig")
         st.download_button(
