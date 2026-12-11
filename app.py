@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from sklearn.metrics import confusion_matrix
 
-from src.data_loader import normalize_binary_labels, standardize_columns
+from src.data_loader import DROP_META_COLS, normalize_binary_labels, standardize_columns
 from src.preprocessing import SkewnessLogTransformer
 
 # joblib ile yükleme sırasında sınıf çözümleme güvenliği
@@ -102,7 +102,7 @@ st.markdown(
         border: 1px solid #1e3a5f;
         border-radius: 16px;
         padding: 40px 48px;
-        margin-bottom: 32px;
+        margin-bottom: 24px;
         position: relative;
         overflow: hidden;
     }
@@ -183,17 +183,24 @@ def load_models():
 
 
 def preprocess_and_predict(df_raw, pipeline, model, feature_columns):
-    """CSV verilerini temizler, ön işler ve tahmin üretir."""
+    """CSV verilerini eğitimdeki load_data hattıyla birebir aynı biçimde temizler ve tahmin üretir."""
     df = standardize_columns(df_raw)
+
+    # Gereksiz meta sütunları (Flow_ID, Timestamp, IP vb.) eğitimdeki gibi çıkar
+    cols_to_drop = [c for c in DROP_META_COLS if c in df.columns]
+    if cols_to_drop:
+        df = df.drop(columns=cols_to_drop)
 
     # Etiket sütunu varsa ayır ve ikili DDoS formatına (BENIGN / DDoS) çevir
     label_col = next((col for col in ["Label", "label"] if col in df.columns), None)
     if label_col:
         df = df[df[label_col].astype(str).str.strip() != "Label"]
-        y_true = pd.Series(normalize_binary_labels(df[label_col]), index=df.index)
-    else:
-        y_true = None
+        df[label_col] = normalize_binary_labels(df[label_col])
 
+    # Eğitimdeki gibi birebir tekrar eden ağ akışlarını temizle
+    df = df.drop_duplicates().reset_index(drop=True)
+
+    y_true = pd.Series(df[label_col], index=df.index) if label_col else None
     X = df.drop(columns=[label_col]) if label_col else df.copy()
 
     # Eğitimdeki sütun sırasını uygula; çıkarılan meta sütunlar varsa 0 ile tamamla
@@ -310,6 +317,49 @@ def confidence_fig(y_prob, y_pred, ddos_idx: int):
     return fig
 
 
+def validation_comparison_fig(report_df: pd.DataFrame):
+    """Tekil veri setleri ve birleşik havuz metriklerini karşılaştıran grafik."""
+    fig = go.Figure()
+    metrics = [
+        ("Test Accuracy (%)", "#00d4ff"),
+        ("Precision (%)", "#00ff88"),
+        ("Recall (%)", "#a855f7"),
+        ("5-Fold CV F1 (%)", "#f59e0b"),
+    ]
+    for col_name, color in metrics:
+        if col_name in report_df.columns:
+            fig.add_trace(
+                go.Bar(
+                    name=col_name,
+                    x=report_df["Veri Seti / Kapsam"],
+                    y=report_df[col_name],
+                    marker_color=color,
+                    text=report_df[col_name].apply(lambda v: f"%{v:.2f}"),
+                    textposition="outside",
+                    textfont=dict(size=11, family="JetBrains Mono", color="#cbd5e1"),
+                )
+            )
+    fig.update_layout(
+        **PLOTLY_LAYOUT,
+        title=dict(
+            text="Tekil Veri Setleri ve Birleşik Model Performans Karşılaştırması",
+            font=dict(size=13, color="#64748b"),
+        ),
+        barmode="group",
+        height=360,
+        xaxis=dict(showgrid=False, color="#94a3b8"),
+        yaxis=dict(
+            title="Skor (%)",
+            range=[98.5, 100.3],
+            showgrid=True,
+            gridcolor="#1e2d4a",
+            color="#64748b",
+        ),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
 # ── Ana Ekran ──────────────────────────────────────────────────────────────────
 st.markdown(
     """
@@ -327,159 +377,221 @@ pipeline, model, feature_columns = load_models()
 if pipeline is None or model is None or feature_columns is None:
     st.error(
         "Model dosyaları yüklenemedi. Önce 'python train_model.py' komutunu çalıştırarak "
-        "models klasöründeki *_multiddos.pkl dosyalarını oluşturun."
+        "models klasöründeki *_local.pkl dosyalarını oluşturun."
     )
     st.stop()
 
-# Dosya yükleme alanı
-st.markdown("<div class='section-header'>Ağ Trafiği Verisi Yükle</div>", unsafe_allow_html=True)
-uploaded_file = st.file_uploader(
-    "Ağ trafiğine ait CSV dosyasını yükleyin (CIC-IDS2017 / 2018 / 2019 biçimi)",
-    type=["csv"],
-    label_visibility="collapsed",
+# ── Sekmeler: Canlı Analiz ve Akademik Doğrulama ───────────────────────────────
+tab_analiz, tab_dogrulama = st.tabs(
+    ["🛡️ Canlı Ağ Trafiği Analizi", "📊 Model Doğrulama & Cross-Validation"]
 )
 
-if uploaded_file is None:
+# ==============================================================================
+# SEKME 1: CANLI AĞ TRAFİĞİ ANALİZİ
+# ==============================================================================
+with tab_analiz:
     st.markdown(
-        """
-    <div style='text-align:center; padding: 60px 20px; color: #334155;'>
-        <div style='font-size: 48px; margin-bottom: 16px;'>📡</div>
-        <div style='font-size: 15px; font-weight: 500; color: #475569;'>Analize başlamak için bir CSV dosyası yükleyin</div>
-        <div style='font-size: 13px; color: #334155; margin-top: 8px;'>
-            Beklenen biçim: CIC-IDS2017 / CSE-CIC-IDS2018 / CIC-DDoS2019 ağ akışı özellikleri
+        "<div class='section-header'>Ağ Trafiği Verisi Yükle</div>", unsafe_allow_html=True
+    )
+    uploaded_file = st.file_uploader(
+        "Ağ trafiğine ait CSV dosyasını yükleyin (CIC-IDS2017 / 2018 / 2019 biçimi)",
+        type=["csv"],
+        label_visibility="collapsed",
+    )
+
+    if uploaded_file is None:
+        st.markdown(
+            """
+        <div style='text-align:center; padding: 60px 20px; color: #334155;'>
+            <div style='font-size: 48px; margin-bottom: 16px;'>📡</div>
+            <div style='font-size: 15px; font-weight: 500; color: #475569;'>Analize başlamak için bir CSV dosyası yükleyin</div>
+            <div style='font-size: 13px; color: #334155; margin-top: 8px;'>
+                Beklenen biçim: CIC-IDS2017 / CSE-CIC-IDS2018 / CIC-DDoS2019 ağ akışı özellikleri
+            </div>
         </div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-    st.stop()
-
-# ── Analiz Sonuçları ───────────────────────────────────────────────────────────
-try:
-    with st.spinner("Ağ trafiği analiz ediliyor..."):
-        df_raw = pd.read_csv(uploaded_file, low_memory=False)
-        y_pred, y_prob, y_true, df_clean = preprocess_and_predict(
-            df_raw,
-            pipeline,
-            model,
-            feature_columns,
+        """,
+            unsafe_allow_html=True,
         )
-except Exception as e:
-    st.error(f"CSV dosyası analiz edilemedi: {e}")
-    st.stop()
+    else:
+        try:
+            with st.spinner("Ağ trafiği analiz ediliyor..."):
+                df_raw = pd.read_csv(uploaded_file, low_memory=False)
+                y_pred, y_prob, y_true, df_clean = preprocess_and_predict(
+                    df_raw,
+                    pipeline,
+                    model,
+                    feature_columns,
+                )
+        except Exception as e:
+            st.error(f"CSV dosyası analiz edilemedi: {e}")
+            st.stop()
 
-classes_list = list(model.classes_)
-ddos_idx = classes_list.index("DDoS") if "DDoS" in classes_list else 1
-benign_idx = classes_list.index("BENIGN") if "BENIGN" in classes_list else 0
+        classes_list = list(model.classes_)
+        ddos_idx = classes_list.index("DDoS") if "DDoS" in classes_list else 1
+        benign_idx = classes_list.index("BENIGN") if "BENIGN" in classes_list else 0
 
-total = len(y_pred)
-n_ddos = int((y_pred == "DDoS").sum())
-n_benign = int((y_pred == "BENIGN").sum())
-threat_pct = (n_ddos / total * 100) if total > 0 else 0.0
+        total = len(y_pred)
+        n_ddos = int((y_pred == "DDoS").sum())
+        n_benign = int((y_pred == "BENIGN").sum())
+        threat_pct = (n_ddos / total * 100) if total > 0 else 0.0
 
-# ── Metrik Kartları ────────────────────────────────────────────────────────────
-st.markdown("<div class='section-header'>Genel Bakış</div>", unsafe_allow_html=True)
-c1, c2, c3, c4 = st.columns(4)
+        # ── Metrik Kartları ────────────────────────────────────────────────────
+        st.markdown("<div class='section-header'>Genel Bakış</div>", unsafe_allow_html=True)
+        c1, c2, c3, c4 = st.columns(4)
 
-with c1:
+        with c1:
+            st.markdown(
+                f"""
+            <div class='metric-card'>
+                <div class='metric-label'>Toplam Ağ Akışı</div>
+                <div class='metric-value'>{total:,}</div>
+                <div class='metric-sub'>analiz edilen kayıt</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+
+        with c2:
+            st.markdown(
+                f"""
+            <div class='metric-card threat'>
+                <div class='metric-label'>Tespit Edilen DDoS</div>
+                <div class='metric-value' style='color:#ff6b6b'>{n_ddos:,}</div>
+                <div class='metric-sub'>%{threat_pct:.1f} toplam trafiğin yüzdesi</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+
+        with c3:
+            st.markdown(
+                f"""
+            <div class='metric-card safe'>
+                <div class='metric-label'>Normal Ağ Trafiği</div>
+                <div class='metric-value' style='color:#00ff88'>{n_benign:,}</div>
+                <div class='metric-sub'>%{100 - threat_pct:.1f} toplam trafiğin yüzdesi</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+
+        with c4:
+            avg_conf = y_prob.max(axis=1).mean() * 100
+            st.markdown(
+                f"""
+            <div class='metric-card accuracy'>
+                <div class='metric-label'>Ortalama Güven</div>
+                <div class='metric-value' style='color:#a78bfa'>%{avg_conf:.1f}</div>
+                <div class='metric-sub'>Random Forest</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+
+        # ── Grafikler ──────────────────────────────────────────────────────────
+        st.markdown("<div class='section-header'>Analiz Sonuçları</div>", unsafe_allow_html=True)
+
+        if y_true is not None:
+            col1, col2 = st.columns(2)
+            with col1:
+                st.plotly_chart(confusion_matrix_fig(y_true, y_pred), use_container_width=True)
+            with col2:
+                st.plotly_chart(distribution_fig(y_pred), use_container_width=True)
+            st.plotly_chart(confidence_fig(y_prob, y_pred, ddos_idx), use_container_width=True)
+        else:
+            col1, col2 = st.columns(2)
+            with col1:
+                st.plotly_chart(distribution_fig(y_pred), use_container_width=True)
+            with col2:
+                st.plotly_chart(confidence_fig(y_prob, y_pred, ddos_idx), use_container_width=True)
+
+        # ── Dışa Aktarma ───────────────────────────────────────────────────────
+        st.markdown("<div class='section-header'>Dışa Aktarma</div>", unsafe_allow_html=True)
+
+        results_df = df_clean.copy()
+        results_df["Tahmin"] = pd.Series(y_pred, index=results_df.index).map(
+            {"BENIGN": "Normal Trafik", "DDoS": "DDoS Saldırısı"}
+        )
+        results_df["DDoS_Güven_Skoru"] = (y_prob[:, ddos_idx] * 100).round(2)
+        results_df["Normal_Güven_Skoru"] = (y_prob[:, benign_idx] * 100).round(2)
+
+        csv_buffer = io.StringIO()
+        results_df.to_csv(csv_buffer, index=False)
+
+        st.download_button(
+            label="⬇️ Tüm Tahmin Sonuçlarını İndir",
+            data=csv_buffer.getvalue(),
+            file_name="tahmin_sonuclari.csv",
+            mime="text/csv",
+        )
+
+# ==============================================================================
+# SEKME 2: MODEL DOĞRULAMA & CROSS-VALIDATION RAPORU
+# ==============================================================================
+with tab_dogrulama:
     st.markdown(
-        f"""
-    <div class='metric-card'>
-        <div class='metric-label'>Toplam Ağ Akışı</div>
-        <div class='metric-value'>{total:,}</div>
-        <div class='metric-sub'>analiz edilen kayıt</div>
-    </div>""",
+        "<div class='section-header'>Akademik Doğrulama & 5-Fold Cross-Validation Sonuçları</div>",
         unsafe_allow_html=True,
     )
 
-with c2:
-    st.markdown(
-        f"""
-    <div class='metric-card threat'>
-        <div class='metric-label'>Tespit Edilen DDoS</div>
-        <div class='metric-value' style='color:#ff6b6b'>{n_ddos:,}</div>
-        <div class='metric-sub'>%{threat_pct:.1f} toplam trafiğin yüzdesi</div>
-    </div>""",
-        unsafe_allow_html=True,
-    )
+    report_path = "models/validation_report.csv"
+    if os.path.exists(report_path):
+        report_df = pd.read_csv(report_path)
+        combined_row = report_df.iloc[-1]
 
-with c3:
-    st.markdown(
-        f"""
-    <div class='metric-card safe'>
-        <div class='metric-label'>Normal Ağ Trafiği</div>
-        <div class='metric-value' style='color:#00ff88'>{n_benign:,}</div>
-        <div class='metric-sub'>%{100 - threat_pct:.1f} toplam trafiğin yüzdesi</div>
-    </div>""",
-        unsafe_allow_html=True,
-    )
+        v1, v2, v3, v4 = st.columns(4)
+        with v1:
+            st.markdown(
+                f"""
+            <div class='metric-card'>
+                <div class='metric-label'>Birleşik Havuz Örnek</div>
+                <div class='metric-value'>{int(combined_row['Örnek Sayısı']):,}</div>
+                <div class='metric-sub'>4 veri seti toplamı</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+        with v2:
+            st.markdown(
+                f"""
+            <div class='metric-card safe'>
+                <div class='metric-label'>Birleşik Doğruluk</div>
+                <div class='metric-value' style='color:#00ff88'>%{combined_row['Test Accuracy (%)']:.2f}</div>
+                <div class='metric-sub'>%80 Eğitim / %20 Test</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+        with v3:
+            st.markdown(
+                f"""
+            <div class='metric-card accuracy'>
+                <div class='metric-label'>5-Fold CV F1 Skoru</div>
+                <div class='metric-value' style='color:#a78bfa'>%{combined_row['5-Fold CV F1 (%)']:.2f}</div>
+                <div class='metric-sub'>Stratified 5-Katlı</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
+        with v4:
+            st.markdown(
+                f"""
+            <div class='metric-card'>
+                <div class='metric-label'>Ortak Özellik Uzayı</div>
+                <div class='metric-value'>{len(feature_columns)}</div>
+                <div class='metric-sub'>port-bağımsız ağ özelliği</div>
+            </div>""",
+                unsafe_allow_html=True,
+            )
 
-with c4:
-    avg_conf = y_prob.max(axis=1).mean() * 100
-    st.markdown(
-        f"""
-    <div class='metric-card accuracy'>
-        <div class='metric-label'>Ortalama Güven</div>
-        <div class='metric-value' style='color:#a78bfa'>%{avg_conf:.1f}</div>
-        <div class='metric-sub'>Random Forest</div>
-    </div>""",
-        unsafe_allow_html=True,
-    )
+        st.markdown("<div class='section-header'>Karşılaştırmalı Deney Tablosu</div>", unsafe_allow_html=True)
+        st.dataframe(report_df, use_container_width=True, hide_index=True)
 
-# ── Grafikler ──────────────────────────────────────────────────────────────────
-st.markdown("<div class='section-header'>Analiz Sonuçları</div>", unsafe_allow_html=True)
+        st.plotly_chart(validation_comparison_fig(report_df), use_container_width=True)
 
-if y_true is not None:
-    col1, col2 = st.columns(2)
-    with col1:
-        st.plotly_chart(confusion_matrix_fig(y_true, y_pred), use_container_width=True)
-    with col2:
-        st.plotly_chart(distribution_fig(y_pred), use_container_width=True)
-    st.plotly_chart(confidence_fig(y_prob, y_pred, ddos_idx), use_container_width=True)
-else:
-    col1, col2 = st.columns(2)
-    with col1:
-        st.plotly_chart(distribution_fig(y_pred), use_container_width=True)
-    with col2:
-        st.plotly_chart(confidence_fig(y_prob, y_pred, ddos_idx), use_container_width=True)
-
-# ── Tahmin Örnekleri Tablosu ───────────────────────────────────────────────────
-st.markdown("<div class='section-header'>Tahmin Örnekleri</div>", unsafe_allow_html=True)
-
-results_df = df_clean.copy()
-results_df["Tahmin"] = pd.Series(y_pred, index=results_df.index).map(
-    {"BENIGN": "Normal Trafik", "DDoS": "DDoS Saldırısı"}
-)
-results_df["DDoS_Güven_Skoru"] = (y_prob[:, ddos_idx] * 100).round(2)
-results_df["Normal_Güven_Skoru"] = (y_prob[:, benign_idx] * 100).round(2)
-
-display_cols = ["Tahmin", "DDoS_Güven_Skoru", "Normal_Güven_Skoru"]
-ek_sutunlar = {
-    "Flow_Duration": "Akış Süresi",
-    "Total_Fwd_Packets": "İleri Yönlü Paket Sayısı",
-    "Total_Backward_Packets": "Geri Yönlü Paket Sayısı",
-    "Flow_Bytes/s": "Saniyedeki Bayt Sayısı",
-}
-for kaynak_sutun, turkce_sutun in ek_sutunlar.items():
-    if kaynak_sutun in results_df.columns:
-        results_df.rename(columns={kaynak_sutun: turkce_sutun}, inplace=True)
-        display_cols.append(turkce_sutun)
-
-st.dataframe(
-    results_df[display_cols].head(50),
-    use_container_width=True,
-    height=300,
-)
-
-# ── Dışa Aktarma ───────────────────────────────────────────────────────────────
-st.markdown("<div class='section-header'>Dışa Aktarma</div>", unsafe_allow_html=True)
-
-csv_buffer = io.StringIO()
-results_df.to_csv(csv_buffer, index=False)
-
-st.download_button(
-    label="⬇️ Tüm Tahmin Sonuçlarını İndir",
-    data=csv_buffer.getvalue(),
-    file_name="tahmin_sonuclari.csv",
-    mime="text/csv",
-)
+        rep_buffer = io.StringIO()
+        report_df.to_csv(rep_buffer, index=False, encoding="utf-8-sig")
+        st.download_button(
+            label="⬇️ Doğrulama Raporunu CSV Olarak İndir",
+            data=rep_buffer.getvalue(),
+            file_name="ddos_model_dogrulama_raporu.csv",
+            mime="text/csv",
+        )
+    else:
+        st.warning(
+            "Doğrulama raporu ('models/validation_report.csv') bulunamadı. "
+            "Önce terminalde 'python train_model.py' komutunu çalıştırın."
+        )
