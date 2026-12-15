@@ -42,20 +42,33 @@ Model, port numarası ve IP adresi gibi ezbere dayalı meta verilerden arındır
 ```
 
 ## Kurulum ve Çalıştırma
+
 1. **Projeyi bilgisayarınıza indirin:**
-    git clone <https://github.com/yusufoz7/Ddos-ataklar-n-analiz-etme/blob/main/README.md>
-    cd NetworkIntrusionDetection-main
+
+```bash
+git clone https://github.com/yusufoz7/Ddos-ataklar-n-analiz-etme.git
+cd Ddos-ataklar-n-analiz-etme
+```
+
 2. **Sanal ortam oluşturun ve bağımlılıkları yükleyin:**
-    python -m venv .venv
 
-    # Windows:
-    .venv\Scripts\activate
+```bash
+python -m venv .venv
 
-    # Linux / macOS:
-    source .venv/bin/activate
+# Windows:
+.venv\Scripts\activate
 
-    pip install -r requirements.txt
+# Linux / macOS:
+source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
 3. **Web arayüzünü başlatın:**
-    python -m streamlit run app.py
+
+```bash
+python -m streamlit run app.py
+```
+
 4. **Canlı Test:**
-     Uygulama tarayıcıda açıldığında sample_data/ornek_trafik.csv dosyasını yükleyerek modelin eğitim aşamasında hiç görmediği UDP saldırı trafiği üzerindeki tespit performansını ve otomatik durum değerlendirmesini inceleyebilirsiniz.   
+   Uygulama tarayıcıda açıldığında `sample_data/ornek_trafik.csv` dosyasını yükleyerek modelin eğitim aşamasında hiç görmediği UDP saldırı trafiği üzerindeki tespit performansını ve otomatik durum değerlendirmesini inceleyebilirsiniz.   
