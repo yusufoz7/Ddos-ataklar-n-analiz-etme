@@ -1,6 +1,9 @@
 data/
+.venv/
 venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .ipynb_checkpoints/
 *.csv
+!models/validation_report.csv
+!sample_data/ornek_trafik.csv

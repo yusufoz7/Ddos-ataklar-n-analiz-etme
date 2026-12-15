@@ -409,7 +409,7 @@ Ortak Özellik Sayısı: {n_features}
         )
 
     return (
-        f"Model performansı incelendiğinde, {len(single_df)} farklı saldırı veri setinin her biri kendi içinde "
+        f"Model performansı incelendiğinde, değerlendirilen {len(single_df)} farklı saldırı veri setinin her biri kendi içinde "
         f"<strong>%{min_single_acc:.2f}</strong> ile <strong>%{max_single_acc:.2f}</strong> arasında yüksek doğrulukla "
         f"sınıflandırıldı. Tüm kaynakların birleştirildiği <strong>{comb_samples:,}</strong> örnekli ortak havuzda dahi "
         f"<strong>%{comb_acc:.2f}</strong> doğruluk, <strong>%{comb_prec:.2f}</strong> Precision ve "
