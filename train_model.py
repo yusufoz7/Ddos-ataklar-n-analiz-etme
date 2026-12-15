@@ -18,11 +18,16 @@ from src.preprocessing import build_pipeline
 MODEL_DIR = Path("models")
 MODEL_DIR.mkdir(exist_ok=True)
 
-DATASETS = {
+# Nihai canlı modelin eğitiminde kullanılacak 3 ana veri seti
+TRAIN_DATASETS = {
     "CIC-IDS2017 (Friday LOIC)": "data/Friday-WorkingHours-Afternoon-DDos.csv",
     "CIC-DDoS2019 (Mendeley)": "data/mendeley_dataset.csv",
     "CIC-DDoS2019 (Syn Flood)": "data/Syn-training.csv",
-    "CIC-DDoS2019 (UDP Flood)": "data/UDP-testing.csv",
+}
+
+# Nihai canlı modelin eğitimine DAHİL EDİLMEYECEK kör test veri seti
+BLIND_TEST_DATASETS = {
+    "CIC-DDoS2019 (UDP Flood - Kör Test)": "data/UDP-testing.csv",
 }
 
 
@@ -82,38 +87,52 @@ def run_benchmark(name: str, df: pd.DataFrame) -> dict:
 
 
 if __name__ == "__main__":
-    loaded_dfs = {}
+    train_dfs = {}
+    blind_dfs = {}
     report_rows = []
 
-    # 1. AŞAMA: 4 veri setinin her birini kendi içinde (Tekil + 5-Fold CV) test et
-    for name, path in DATASETS.items():
-        print(f"\n[1/3] Yükleniyor ve kendi içinde test ediliyor: {name}")
+    # 1. AŞAMA: Nihai eğitimde yer alacak 3 veri setinin her birini kendi içinde test et
+    for name, path in TRAIN_DATASETS.items():
+        print(f"\n[1/4] Yükleniyor ve kendi içinde test ediliyor (Eğitim Seti): {name}")
         df_part = load_data(path, binary_ddos=True, max_samples_per_class=45000, random_state=42)
-        loaded_dfs[name] = df_part
+        train_dfs[name] = df_part
         report_rows.append(run_benchmark(f"Tekil: {name}", df_part))
 
-    # 2. AŞAMA: 4 veri setini ortak özelliklerde birleştirip genel testi çalıştır
-    print("\n[2/3] 4 veri seti birleştiriliyor ve genel doğrulama yapılıyor...")
-    common_cols = sorted(list(set.intersection(*(set(d.columns) for d in loaded_dfs.values()))))
-    feature_cols = [c for c in common_cols if c != "Label"]
-    ordered_cols = feature_cols + ["Label"]
+    # 2. AŞAMA: UDP-testing setini kendi içinde 5-Fold CV ile değerlendir
+    for name, path in BLIND_TEST_DATASETS.items():
+        print(f"\n[2/4] Yükleniyor ve tekil CV değerlendirmesi yapılıyor (Kör Test Seti): {name}")
+        df_blind = load_data(path, binary_ddos=True, max_samples_per_class=45000, random_state=42)
+        blind_dfs[name] = df_blind
+        report_rows.append(run_benchmark(f"Tekil: {name}", df_blind))
 
-    df_combined = pd.concat([d[ordered_cols] for d in loaded_dfs.values()], ignore_index=True)
-    df_combined.drop_duplicates(inplace=True)
+    # 3. AŞAMA: Doğrulama tablosu için 4 veri setinin tamamını ortak özelliklerde birleştirip test et
+    print("\n[3/4] Doğrulama raporu için 4 veri setinin tamamı birleştirilip test ediliyor...")
+    all_dfs = {**train_dfs, **blind_dfs}
+    common_cols_all = sorted(list(set.intersection(*(set(d.columns) for d in all_dfs.values()))))
+    ordered_cols_all = [c for c in common_cols_all if c != "Label"] + ["Label"]
 
-    report_rows.append(run_benchmark("BİRLEŞİK HAVUZ (4 Veri Seti)", df_combined))
+    df_combined_all_4 = pd.concat([d[ordered_cols_all] for d in all_dfs.values()], ignore_index=True)
+    df_combined_all_4.drop_duplicates(inplace=True)
+
+    report_rows.append(run_benchmark("BİRLEŞİK HAVUZ (4 Veri Seti)", df_combined_all_4))
 
     report_df = pd.DataFrame(report_rows)
     report_df.to_csv(MODEL_DIR / "validation_report.csv", index=False, encoding="utf-8-sig")
 
     print("\n" + "=" * 80)
-    print("HOCAYA SUNULACAK 4 VERİ SETLİ NİHAİ DOĞRULAMA TABLOSU:")
+    print("HOCAYA SUNULACAK DOĞRULAMA TABLOSU (4 Tekil CV + 4'lü Birleşik Havuz):")
     print(report_df.to_string(index=False))
     print("=" * 80)
 
-    # 3. AŞAMA: Canlı Streamlit arayüzü için nihai 4-veri-setli merkezi modeli eğit ve kaydet
-    print("\n[3/3] Nihai 4-veri-setli merkezi model kaydediliyor...")
-    X, y = split_features_target(df_combined, target_col="Label")
+    # 4. AŞAMA: Canlı Streamlit arayüzü için YALNIZCA 3 ana veri setiyle eğitilmiş modeli kaydet
+    print("\n[4/4] Nihai merkezi model YALNIZCA 3 eğitim veri setiyle eğitilip kaydediliyor...")
+    common_cols_3 = sorted(list(set.intersection(*(set(d.columns) for d in train_dfs.values()))))
+    ordered_cols_3 = [c for c in common_cols_3 if c != "Label"] + ["Label"]
+
+    df_train_3 = pd.concat([d[ordered_cols_3] for d in train_dfs.values()], ignore_index=True)
+    df_train_3.drop_duplicates(inplace=True)
+
+    X, y = split_features_target(df_train_3, target_col="Label")
     feature_columns = X.columns.tolist()
 
     X_train, X_test, y_train, y_test = train_test_split(
@@ -132,4 +151,4 @@ if __name__ == "__main__":
     joblib.dump(model, MODEL_DIR / "random_forest_local.pkl")
     joblib.dump(feature_columns, MODEL_DIR / "feature_columns_local.pkl")
 
-    print("\nTamamlandı! Modeller ve validation_report.csv (4 veri seti) güncellendi.")
+    print(f"\nTamamlandı! Canlı model {len(df_train_3):,} satırlık 3 veri setiyle eğitildi; UDP-testing hiç görülmedi.")
