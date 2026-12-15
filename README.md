@@ -1,6 +1,6 @@
-# NetGuard — Çoklu Veri Seti Tabanlı DDoS Saldırı Tespit Sistemi
+# TrafikKalkanı — Çoklu Veri Seti Tabanlı DDoS Saldırı Tespit Sistemi
 
-NetGuard, farklı DDoS saldırı türlerini tek bir merkezi makine öğrenmesi modeli altında genelleştirmek amacıyla geliştirilmiş, Stratified 5-Fold Cross-Validation ile doğrulanmış ve Streamlit tabanlı canlı trafik analizi sunan bir Ağ Saldırısı Tespit Sistemidir (NIDS).
+TrafikKalkanı, farklı DDoS saldırı türlerini tek bir merkezi makine öğrenmesi modeli altında genelleştirmek amacıyla geliştirilmiş, Stratified 5-Fold Cross-Validation ile doğrulanmış ve Streamlit tabanlı canlı trafik analizi sunan bir Ağ Saldırısı Tespit Sistemidir (NIDS).
 
 ## Mimari ve Deneysel Kurgu
 

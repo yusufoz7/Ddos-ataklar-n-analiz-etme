@@ -19,10 +19,10 @@ sys.modules["__main__"].SkewnessLogTransformer = SkewnessLogTransformer
 
 # ── Sayfa Yapılandırması ───────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="NetGuard — Ağ Saldırısı Tespit Sistemi",
+    page_title="TrafikKalkanı — Ağ Saldırısı Tespit Sistemi",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 # ── Özel CSS ───────────────────────────────────────────────────────────────────
