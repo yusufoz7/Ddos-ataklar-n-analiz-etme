@@ -53,10 +53,10 @@ KURULUM VE ÇALIŞTIRMA
 2. Sanal ortam oluşturun ve bağımlılıkları yükleyin:
    python -m venv .venv
 
-   # Windows:
+   Windows:
    .venv\Scripts\activate
 
-   # Linux / macOS:
+   Linux / macOS:
    source .venv/bin/activate
 
    pip install -r requirements.txt
