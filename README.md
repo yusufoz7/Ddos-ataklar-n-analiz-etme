@@ -1,38 +1,68 @@
-# Ağ Saldırı Tespit Sistemi (DDoS Detection System)
-> CICIDS2017 veri seti kullanılarak DDoS saldırılarını tespit eden uçtan uca makine öğrenmesi ve web analiz sistemi
+NetGuard — Çoklu Veri Seti Tabanlı DDoS Saldırı Tespit Sistemi
+================================================================
 
-## Genel Bakış
+NetGuard, farklı DDoS saldırı türlerini tek bir merkezi makine öğrenmesi modeli altında genelleştirmek amacıyla geliştirilmiş, Stratified 5-Fold Cross-Validation ile doğrulanmış ve Streamlit tabanlı canlı trafik analizi sunan bir Ağ Saldırısı Tespit Sistemidir (NIDS).
 
-Bu proje, normal ağ trafiği (`BENIGN`) ile dağıtık hizmet reddi saldırılarını (`DDoS`) birbirinden ayıran ikili sınıflandırma (binary classification) tabanlı bir makine öğrenmesi sistemidir. Ham verinin keşfinden (EDA) ön işleme hattına, model eğitiminden kullanıcı arayüzü üzerinden canlı CSV analizine kadar tüm aşamaları modüler bir yapıda sunar.
 
-## Veri Seti
+MİMARİ VE DENEYSEL KURGU
+----------------------------------------------------------------
+Model, port numarası ve IP adresi gibi ezbere dayalı meta verilerden arındırılmış 76 ortak ağ akışı özelliği üzerinde eğitilmiştir:
 
-- **Kaynak:** [CICIDS2017](https://www.unb.ca/cic/datasets/ids-2017.html) — Canadian Institute for Cybersecurity
-- **Kullanılan Dosya:** `Friday-WorkingHours-Afternoon-DDos.csv`
-- **Boyut:** ~223.000 ağ akışı kaydı, 78 özellik + 1 hedef etiket (`Label`)
-- **Sınıflar:** `BENIGN` (Normal Trafik) ve `DDoS` (Saldırı Trafiği)
-- **Sınıf Dağılımı:** ~%57 DDoS / ~%43 BENIGN
+Eğitim Havuzu (3 Ana Veri Seti):
+1. CIC-IDS2017 (Friday-WorkingHours-Afternoon-DDos) — LOIC HTTP/TCP Flood
+2. CIC-DDoS2019 (Mendeley Dataset) — Çoklu Reflection / Hacimsel DDoS
+3. CIC-DDoS2019 (Syn-training) — TCP SYN Flood
 
-## Proje Mimarisi
+Kör Test Seti (Blind Test — Eğitim Dışı):
+4. CIC-DDoS2019 (UDP-testing) — Canlı modelin eğitimine dahil edilmeyen görülmemiş UDP Flood test verisi.
 
-```text
-NetworkIntrusionDetection/
-├── data/
-│   └── Friday-WorkingHours-Afternoon-DDos.csv   # Ham CICIDS2017 veri seti
-├── models/
-│   ├── feature_columns_local.pkl                # Eğitimde kullanılan beklenen sütun sırası
-│   ├── preprocessing_pipeline_local.pkl         # Eğitilmiş ön işleme hattı
-│   └── random_forest_local.pkl                  # Eğitilmiş Random Forest modeli
-├── notebooks/
-│   └── eda.ipynb                                # Keşifsel veri analizi ve deneysel çalışmalar
+
+ÖNE ÇIKAN ÖZELLİKLER
+----------------------------------------------------------------
+- Veri Sızıntısız (Zero Data Leakage) Ön İşleme Hattı: Flow ID, Timestamp, kaynak/hedef IP ve port sütunları temizlenir; tekrarlayan kayıtlar elenir ve yüksek çarpıklığa sahip ağ metriklerine SkewnessLogTransformer ile logaritmik dönüşüm uygulanır.
+- Canlı Ağ Trafiği Analizi (Sekme 1): Yüklenen CIC biçimli CSV dosyaları için karışıklık matrisi, tahmin dağılımı, olasılık güven histogramı ve otomatik Türkçe siber güvenlik durum değerlendirmesi üretir.
+- Model Doğrulama & Cross-Validation Paneli (Sekme 2): 4 veri setinin tekil ve birleşik havuzdaki Accuracy, Precision, Recall, F1-Score ve 5-Fold CV sonuçlarını karşılaştırmalı grafikler ve model kararlılık yorumuyla sunar.
+- Tek Tıkla Rapor Dışa Aktarma: Tahmin sonuçları ve güven skorları CSV formatında indirilebilir.
+
+
+PROJE YAPISI
+----------------------------------------------------------------
+├── app.py                  # Streamlit web arayüzü (Canlı Analiz + Doğrulama & CV Paneli)
+├── train_model.py          # 3 veri setli model eğitimi ve 4 veri setli 5-Fold CV doğrulama betiği
 ├── src/
 │   ├── __init__.py
-│   ├── data_loader.py                           # Veri yükleme ve temel temizlik fonksiyonları
-│   ├── preprocessing.py                         # SkewnessLogTransformer ve ön işleme pipeline'ı
-│   ├── models.py                                # Model eğitim, kaydetme ve yükleme yardımcıları
-│   ├── evaluation.py                            # Sınıflandırma raporu, karışıklık matrisi ve öğrenme eğrileri
-│   └── feature_importance.py                    # Ağaç tabanlı modeller için özellik önemi analizi
-├── app.py                                       # Streamlit tabanlı etkileşimli analiz arayüzü
-├── train_model.py                               # Model eğitim ve doğrulama betiği
-├── requirements.txt                             # Proje bağımlılıkları
-└── README.md
+│   ├── data_loader.py      # Sütun standardizasyonu, ikili etiket normalizasyonu ve tekilleştirme
+│   └── preprocessing.py    # Scikit-learn uyumlu özel ön işleme boru hattı
+├── models/
+│   ├── random_forest_local.pkl          # Eğitilmiş merkezi Random Forest modeli
+│   ├── preprocessing_pipeline_local.pkl # Kaydedilmiş ön işleme hattı
+│   ├── feature_columns_local.pkl        # Ortak 76 ağ özelliği listesi
+│   └── validation_report.csv            # 5-Fold Cross-Validation doğrulama raporu
+├── sample_data/
+│   └── ornek_trafik.csv    # Arayüzü hızlı test etmek için kör test örnek verisi
+├── requirements.txt        # Temel Python bağımlılıkları
+└── README.md               # Proje dokümantasyonu
+
+
+KURULUM VE ÇALIŞTIRMA
+----------------------------------------------------------------
+1. Projeyi bilgisayarınıza indirin:
+   git clone <https://github.com/yusufoz7/Ddos-ataklar-n-analiz-etme>
+   cd NetworkIntrusionDetection-main
+
+2. Sanal ortam oluşturun ve bağımlılıkları yükleyin:
+   python -m venv .venv
+
+   # Windows:
+   .venv\Scripts\activate
+
+   # Linux / macOS:
+   source .venv/bin/activate
+
+   pip install -r requirements.txt
+
+3. Web arayüzünü başlatın:
+   python -m streamlit run app.py
+
+4. Canlı Test:
+   Uygulama tarayıcıda açıldığında sample_data/ornek_trafik.csv dosyasını yükleyerek modelin eğitim aşamasında hiç görmediği UDP saldırı trafiği üzerindeki tespit performansını ve otomatik durum değerlendirmesini inceleyebilirsiniz.
