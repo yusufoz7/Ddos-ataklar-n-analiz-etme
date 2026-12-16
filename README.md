@@ -43,6 +43,8 @@ Model, port numarası ve IP adresi gibi ezbere dayalı meta verilerden arındır
 
 ## Kurulum ve Çalıştırma
 
+Not: Önerilen Python sürümü: Python 3.10 – 3.12
+
 1. **Projeyi bilgisayarınıza indirin:**
 
 ```bash
