@@ -76,5 +76,11 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
+> **Opsiyonel — LLM Güvenlik Asistanını Aktifleştirme:**
+> Uygulama varsayılan olarak ek bir yapılandırma gerektirmeden çalışır. Yapay zeka destekli trafik analiz yorumlarını da görmek isterseniz, `streamlit run` komutundan önce terminalde kendi Google Gemini API anahtarınızı ortam değişkeni olarak tanımlayabilirsiniz:
+> * **Windows (PowerShell):** `$env:GEMINI_API_KEY="key_giriniz"`
+> * **Windows (CMD):** `set GEMINI_API_KEY=key_giriniz`
+> * **Linux / macOS:** `export GEMINI_API_KEY="key_giriniz"`
+
 4. **Canlı Test:**
    Uygulama tarayıcıda açıldığında `sample_data/ornek_trafik.csv` dosyasını yükleyerek modelin eğitim aşamasında hiç görmediği UDP saldırı trafiği üzerindeki tespit performansını ve otomatik durum değerlendirmesini inceleyebilirsiniz.   
