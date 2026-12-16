@@ -55,8 +55,12 @@ cd Ddos-ataklar-n-analiz-etme
 ```bash
 python -m venv .venv
 
-# Windows:
+# Windows (Betik izni hatası alırsanız önce alttaki satırı çalıştırın):
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
 .venv\Scripts\activate
+
+# Windows:
+.venv\Scripts\activate.bat
 
 # Linux / macOS:
 source .venv/bin/activate
