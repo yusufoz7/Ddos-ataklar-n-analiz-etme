@@ -271,7 +271,7 @@ def generate_natural_evaluation(
     threat_pct: float,
     avg_conf: float,
 ) -> str:
-    """Canlı trafik analizi için sade ve insani değerlendirme metni üretir."""
+    """Yüklenen ağ trafiği analizi için sade ve insani değerlendirme metni üretir."""
     ddos_mask = y_pred == "DDoS"
     benign_mask = y_pred == "BENIGN"
 
@@ -417,7 +417,7 @@ Ortak Özellik Sayısı: {n_features}
         f"çıkarıldıktan sonra kalan <strong>{n_features}</strong> ağ akışı özelliğinin farklı saldırı türlerini birbirine "
         f"karıştırmadan ayırt edebildiğini gösteriyor.<br><br>"
         f"{stability_note} Mevcut metrikler ışığında modelin hem yanlış alarm oranının ihmal edilebilir düzeyde olduğu hem de "
-        f"canlı ağ trafiği analizlerinde güvenle kullanılabilecek olgunluğa ulaştığı değerlendirilmektedir."
+        f"ağ trafiği analizlerinde güvenle kullanılabilecek olgunluğa ulaştığı değerlendirilmektedir."
     )
 
 
@@ -574,13 +574,13 @@ if pipeline is None or model is None or feature_columns is None:
     )
     st.stop()
 
-# ── Sekmeler: Canlı Analiz ve Akademik Doğrulama ───────────────────────────────
+# ── Sekmeler: Etkileşimli Analiz ve Akademik Doğrulama ────────────────────────
 tab_analiz, tab_dogrulama = st.tabs(
-    ["🛡️ Canlı Ağ Trafiği Analizi", "📊 Model Doğrulama & Cross-Validation"]
+    ["🛡️ Etkileşimli Ağ Trafiği Analizi", "📊 Model Doğrulama & Cross-Validation"]
 )
 
 # ==============================================================================
-# SEKME 1: CANLI AĞ TRAFİĞİ ANALİZİ
+# SEKME 1: ETKİLEŞİMLİ AĞ TRAFİĞİ ANALİZİ
 # ==============================================================================
 with tab_analiz:
     st.markdown(
