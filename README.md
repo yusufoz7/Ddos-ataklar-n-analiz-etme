@@ -1,6 +1,6 @@
 # TrafikKalkanı — Çoklu Veri Seti Tabanlı DDoS Saldırı Tespit Sistemi
 
-TrafikKalkanı, farklı DDoS saldırı türlerini tek bir merkezi makine öğrenmesi modeli altında genelleştirmek amacıyla geliştirilmiş, Stratified 5-Fold Cross-Validation ile doğrulanmış ve Streamlit tabanlı canlı trafik analizi sunan bir Ağ Saldırısı Tespit Sistemidir (NIDS).
+TrafikKalkanı, farklı DDoS saldırı türlerini tek bir merkezi makine öğrenmesi modeli altında genelleştirmek amacıyla geliştirilmiş, Stratified 5-Fold Cross-Validation ile doğrulanmış; yüklenen ağ akış kayıtlarını (CSV) web arayüzü üzerinden anlık olarak analiz eden bir Ağ Saldırısı Tespit Sistemidir
 
 ## Mimari ve Deneysel Kurgu
 
@@ -17,7 +17,7 @@ Model, port numarası ve IP adresi gibi ezbere dayalı meta verilerden arındır
 ## Öne Çıkan Özellikler
 
 * **Veri Sızıntısız (Zero Data Leakage) Ön İşleme Hattı:** Flow ID, Timestamp, kaynak/hedef IP ve port sütunları temizlenir; tekrarlayan kayıtlar elenir ve yüksek çarpıklığa sahip ağ metriklerine SkewnessLogTransformer ile logaritmik dönüşüm uygulanır.
-* **Canlı Ağ Trafiği Analizi (Sekme 1):** Yüklenen CIC biçimli CSV dosyaları için karışıklık matrisi, tahmin dağılımı, olasılık güven histogramı ve otomatik Türkçe siber güvenlik durum değerlendirmesi üretir.
+* **Ağ Trafiği Analizi (Sekme 1):** Yüklenen CIC biçimli CSV dosyaları için karışıklık matrisi, tahmin dağılımı, olasılık güven histogramı ve otomatik Türkçe siber güvenlik durum değerlendirmesi üretir.
 * **Model Doğrulama & Cross-Validation Paneli (Sekme 2):** 4 veri setinin tekil ve birleşik havuzdaki Accuracy, Precision, Recall, F1-Score ve 5-Fold CV sonuçlarını karşılaştırmalı grafikler ve model kararlılık yorumuyla sunar.
 * **Tek Tıkla Rapor Dışa Aktarma:** Tahmin sonuçları ve güven skorları CSV formatında indirilebilir.
 
